@@ -6,6 +6,33 @@ Nothing in this program writes your wallpaper, moves real icons, or draws on the
 
 This is an independent, clean-room reimplementation. It is not affiliated with PaintedBus, The Spencer Group, or the original screensaver.
 
+## What it looks like
+
+Stick figures fight across your desktop, using the taskbar as the ground. Each mode changes the weapons and the scenery.
+
+![Classic R](screenshots/classic-r.png)
+*Classic R — blue and pink stick armies trade shots across the taskbar.*
+
+![Classic G / water balloons](screenshots/classic-g.png)
+*Classic G — the same battle fought with water balloons and blue splashes.*
+
+![Pie fight](screenshots/pie-fight.png)
+*Pie fight — pies fly between the two sides and leave cream splatters.*
+
+![Sports](screenshots/sports.png)
+*Sports — blue and pink line up on either side of a ball.*
+
+![Garden](screenshots/garden.png)
+*Garden — the fight plays out around a flower bed.*
+
+![Construction](screenshots/construction.png)
+*Construction — stick builders raise a brick wall in the middle of the battle.*
+
+![Zombie](screenshots/zombie.png)
+*Zombie — green zombies close in on the stick figures.*
+
+These frames were rendered by the game's own BattlePainter and BattleWorld on a plain stand-in desktop background, so they show the low-fi stick-figure look without anyone's real desktop.
+
 ## What you get
 
 - Primary-monitor screenshot as the battlefield
