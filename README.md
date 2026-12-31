@@ -8,39 +8,39 @@ This is an independent, clean-room reimplementation. It is not affiliated with P
 
 ## What it looks like
 
-Stick figures fight across your desktop, using the taskbar as the ground. Each mode changes the weapons and the scenery.
+Stick figures fight across your desktop. Combat, pie fights, zombies, and the garden roam the whole screen in 2D. Sports and construction stay on the ground and use the taskbar. Each mode changes the weapons and the scenery.
 
 ![Classic R](screenshots/classic-r.png)
-*Classic R — blue and pink stick armies trade shots across the taskbar.*
+*Classic R — blue and pink stick armies roam the desktop and trade shots in 2D.*
 
 ![Classic G / water balloons](screenshots/classic-g.png)
-*Classic G — the same battle fought with water balloons and blue splashes.*
+*Classic G — the same full-screen roam, fought with water balloons and blue splashes.*
 
 ![Pie fight](screenshots/pie-fight.png)
-*Pie fight — pies fly between the two sides and leave cream splatters.*
+*Pie fight — pies fly in open 2D space and leave cream splatters.*
 
 ![Sports](screenshots/sports.png)
-*Sports — blue and pink line up on either side of a ball.*
+*Sports — blue and pink stay on the ground and line up on either side of a ball.*
 
 ![Garden](screenshots/garden.png)
-*Garden — the fight plays out around a flower bed.*
+*Garden — the fight roams the screen and plants flowers where the seeds land.*
 
 ![Construction](screenshots/construction.png)
-*Construction — stick builders raise a brick wall in the middle of the battle.*
+*Construction — stick builders stay on the ground and raise a brick wall.*
 
 ![Zombie](screenshots/zombie.png)
-*Zombie — green zombies close in on the stick figures.*
+*Zombie — green zombies roam the screen and close in on the stick figures.*
 
-These frames were rendered by the game's own BattlePainter and BattleWorld on a plain stand-in desktop background, so they show the low-fi stick-figure look without anyone's real desktop.
+These frames were rendered by the game's own BattlePainter and BattleWorld on a plain stand-in desktop background, so they show the low-fi stick-figure look without anyone's real desktop. Roaming modes are caught mid-fight across the screen.
 
 ## What you get
 
 - Primary-monitor screenshot as the battlefield
-- Vector stickmen (circle head, line body, arms, and legs) that stay sharp on high-DPI displays
+- Vector stickmen (circle head, line body, arms, and legs) with a light halo so they stay readable on dark desktops and sharp on high-DPI displays
 - Classic combat: pistols, tommy guns, machine guns, rockets, bombs, flamethrowers
 - Permanent-for-the-session damage on the screenshot: craters, burns, and the big red circles
 - Ragdoll knockouts, smoke, splashes, and other particles
-- Taskbar and open-window title bars as ground, when Windows reports them
+- Taskbar and open-window title bars as ground for Sports and Construction. Combat, pie fights, zombies, and the garden steer freely in two dimensions instead
 - Desktop icons as cover (stickmen draw behind them until a blast wipes that spot) and as the ball in sports modes
 - Mouse movement makes nearby stickmen scatter or duck
 - Random events: supply drop, a giant boss, and a short “the icons woke up”
@@ -77,6 +77,7 @@ You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (the
 
 ```powershell
 dotnet build StickMenWar.sln -c Release
+dotnet test StickMenWar.sln -c Release
 dotnet run --project src/StickMenWar.SimCheck -c Release
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
@@ -120,12 +121,13 @@ Settings are stored in `%AppData%\StickMenWar\settings.json`. If something throw
 - `src/StickMenWar.Core` — battle simulation with no Windows dependencies. This is what `StickMenWar.SimCheck` exercises, including on Linux and in CI.
 - `src/StickMenWar` — WinForms host: screenshot, icon/window probe, vector drawing, sound, settings, and the screensaver protocol.
 - `src/StickMenWar.SimCheck` — a short smoke test that every mode can run without blowing up.
+- `src/StickMenWar.Tests` — unit tests for the desktop fallback, the stick halo, and 2D roaming versus grounded movement.
 
 ## Known limitations
 
 - Primary monitor only. Other monitors stay on the normal desktop.
 - Icon positions use the usual desktop list-view query. That allocates a small buffer inside Explorer, writes a rectangle request, and reads the result back. It does not create a remote thread. Locked-down machines, or a shell that no longer hosts icons in `SysListView32`, just skip icon cover and use a drawn folder as the sports ball.
-- Windows are walkable along the top edge. Bullets do not stop on the glass; they scar the screenshot.
+- Sports and Construction walk along the top edge of a window. Roaming modes do not snap down onto it. Bullets do not stop on the glass; they scar the screenshot.
 - “Hiding behind an icon” is draw order: the captured icon is painted again on top of stickmen until a blast marks it destroyed.
 - Sound is a handful of synthesized noises, not recorded effects. The tiny preview is silent so it doesn't click inside the settings dialog.
 - World War (128) on a 4K screenshot uses a noticeable amount of memory (two full-screen bitmaps plus the runtime). It is still fine on a normal desktop, but it is the heavy preset on purpose.

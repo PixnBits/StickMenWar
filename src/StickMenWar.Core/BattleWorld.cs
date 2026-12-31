@@ -23,6 +23,13 @@ public sealed class BattleWorld
     public float SummaryLeft { get; private set; }
     public bool SmallPreview { get; set; }
 
+    /// <summary>Combat, pies, zombies, and the garden move freely. Sports and construction stay on the ground.</summary>
+    public bool Roams => ModeRoams(Settings.Mode);
+
+    public static bool ModeRoams(BattleMode mode) => mode is
+        BattleMode.ClassicR or BattleMode.ClassicG or BattleMode.Pie
+        or BattleMode.Zombie or BattleMode.Garden;
+
     public List<Stickman> Men { get; } = new();
     public List<Projectile> Projectiles { get; } = new();
     public List<Particle> Particles { get; } = new();
@@ -181,20 +188,40 @@ public sealed class BattleWorld
         if (SmallPreview) total = Math.Min(total, 16);
         int perSide = Math.Max(1, total / 2);
         float scale = CrowdScale(total);
-        float ground = SpawnGroundY();
-
-        for (int i = 0; i < perSide; i++)
-        {
-            var blue = MakeMan(Teams.Blue, -30f - i * 18f, ground, scale, false);
-            var pink = MakeMan(Teams.Pink, Width + 30f + i * 18f, ground, scale, false);
-            Men.Add(blue);
-            Men.Add(pink);
-        }
+        if (Roams)
+            SpawnRoaming(perSide, scale);
+        else
+            SpawnGrounded(perSide, scale);
 
         if (Settings.Mode == BattleMode.Zombie && Men.Count >= 2)
         {
             ConvertNow(Men[0], silent: true);
             ConvertNow(Men[1], silent: true);
+        }
+    }
+
+    void SpawnGrounded(int perSide, float scale)
+    {
+        float ground = SpawnGroundY();
+        for (int i = 0; i < perSide; i++)
+        {
+            Men.Add(MakeMan(Teams.Blue, -30f - i * 18f, ground, scale, false));
+            Men.Add(MakeMan(Teams.Pink, Width + 30f + i * 18f, ground, scale, false));
+        }
+    }
+
+    void SpawnRoaming(int perSide, float scale)
+    {
+        float top = 48f;
+        float bottom = Math.Max(top + 8f, Height - 28f);
+        float span = bottom - top;
+        for (int i = 0; i < perSide; i++)
+        {
+            float t = perSide == 1 ? 0.5f : i / (float)(perSide - 1);
+            float yBlue = top + span * t;
+            float yPink = top + span * (1f - t);
+            Men.Add(MakeMan(Teams.Blue, -28f - (i % 3) * 16f, yBlue, scale, false));
+            Men.Add(MakeMan(Teams.Pink, Width + 28f + (i % 3) * 16f, yPink, scale, false));
         }
     }
 
@@ -356,6 +383,7 @@ public sealed class BattleWorld
             m.DownTimer -= dt;
             m.Pose = StickPose.Down;
             m.Vx = 0f;
+            if (Roams) m.Vy = 0f;
             ApplyBody(m, dt, moving: false);
             return;
         }
@@ -386,6 +414,10 @@ public sealed class BattleWorld
             {
                 Wander(m, speed);
             }
+            else if (Roams)
+            {
+                SteerRoaming(m, foe, speed);
+            }
             else
             {
                 float dx = foe.X - m.X;
@@ -406,11 +438,45 @@ public sealed class BattleWorld
             m.Pose = StickPose.Stand;
         }
 
-        if (m.DuckTimer > 0f && !panicked) m.Vx = 0f;
+        if (m.DuckTimer > 0f && !panicked)
+        {
+            m.Vx = 0f;
+            if (Roams) m.Vy = 0f;
+        }
 
         Separate(m, dt);
-        EdgeTurn(m);
-        ApplyBody(m, dt, Math.Abs(m.Vx) > 8f);
+        if (!Roams) EdgeTurn(m);
+        ApplyBody(m, dt, Math.Abs(m.Vx) > 8f || (Roams && Math.Abs(m.Vy) > 8f));
+    }
+
+    void SteerRoaming(Stickman m, Stickman foe, float speed)
+    {
+        float dx = foe.X - m.X;
+        float dy = (foe.Y - 14f * foe.Scale) - (m.Y - 16f * m.Scale);
+        m.Facing = dx >= 0f ? 1f : -1f;
+        float dist = MathF.Sqrt(dx * dx + dy * dy);
+        float preferred = PreferredRange(m.Weapon) * m.RangeBias;
+        float nx = dist > 0.001f ? dx / dist : m.Facing;
+        float ny = dist > 0.001f ? dy / dist : 0f;
+        if (dist > preferred + 36f)
+        {
+            m.Vx = nx * speed;
+            m.Vy = ny * speed;
+        }
+        else if (dist < preferred - 50f && preferred > 40f)
+        {
+            m.Vx = -nx * speed * 0.65f;
+            m.Vy = -ny * speed * 0.65f;
+        }
+        else
+        {
+            m.Vx = -ny * speed * 0.45f;
+            m.Vy = nx * speed * 0.45f;
+        }
+
+        AimAt(m, foe);
+        if (m.Stun <= 0f && m.X > -8f && m.X < Width + 8f)
+            TryShoot(m, foe);
     }
 
     bool ReactToCursor(Stickman m, CursorSample? cursor)
@@ -430,7 +496,18 @@ public sealed class BattleWorld
         }
 
         m.Facing = dx >= 0f ? 1f : -1f;
-        m.Vx = m.Facing * MoveSpeed(m) * 1.4f;
+        if (Roams)
+        {
+            float len = MathF.Sqrt(dx * dx + dy * dy);
+            if (len < 1f) len = 1f;
+            float sp = MoveSpeed(m) * 1.4f;
+            m.Vx = dx / len * sp;
+            m.Vy = dy / len * sp;
+        }
+        else
+        {
+            m.Vx = m.Facing * MoveSpeed(m) * 1.4f;
+        }
         m.Pose = StickPose.Stand;
         return true;
     }
@@ -478,6 +555,16 @@ public sealed class BattleWorld
 
     void Wander(Stickman m, float speed)
     {
+        if (Roams)
+        {
+            if (Rng.NextDouble() < 0.03 || (m.Vx == 0f && m.Vy == 0f))
+                m.Aim = (float)(Rng.NextDouble() * MathF.PI * 2f);
+            m.Vx = MathF.Cos(m.Aim) * speed * 0.55f;
+            m.Vy = MathF.Sin(m.Aim) * speed * 0.55f;
+            m.Facing = m.Vx >= 0f ? 1f : -1f;
+            return;
+        }
+
         if (Rng.NextDouble() < 0.02)
             m.Facing = Rng.Next(2) == 0 ? -1f : 1f;
         m.Vx = m.Facing * speed * 0.55f;
@@ -582,9 +669,21 @@ public sealed class BattleWorld
         if (lob)
         {
             float dx = foe.X - p.X;
-            float t = Math.Clamp(Math.Abs(dx) / 240f, 0.45f, 1.25f);
-            p.Vx = dx / t;
-            p.Vy = m.Weapon == WeaponKind.Bomb || m.Weapon == WeaponKind.Pumpkin ? -360f : -300f;
+            if (Roams)
+            {
+                float dy = (foe.Y - 14f * foe.Scale) - p.Y;
+                float lobDist = MathF.Sqrt(dx * dx + dy * dy);
+                float t = Math.Clamp(lobDist / 280f, 0.35f, 1.2f);
+                const float g = 980f;
+                p.Vx = dx / t;
+                p.Vy = dy / t - 0.5f * g * t;
+            }
+            else
+            {
+                float t = Math.Clamp(Math.Abs(dx) / 240f, 0.45f, 1.25f);
+                p.Vx = dx / t;
+                p.Vy = m.Weapon == WeaponKind.Bomb || m.Weapon == WeaponKind.Pumpkin ? -360f : -300f;
+            }
         }
         else if (m.Weapon == WeaponKind.Bubble)
         {
@@ -635,7 +734,7 @@ public sealed class BattleWorld
 
         p.Life -= dt;
         if (p.Gravity) p.Vy += 980f * dt;
-        if (p.Kind == WeaponKind.Frisbee)
+        if (p.Kind == WeaponKind.Frisbee && !Roams)
             p.Vy = MathF.Sin(p.Life * 9f) * 50f;
         p.X += p.Vx * dt;
         p.Y += p.Vy * dt;
@@ -784,10 +883,22 @@ public sealed class BattleWorld
             if (m.Dead) continue;
             float d = Vec2.Dist(x, y, m.X, m.Y - 12f);
             if (d > radius + 10f * m.Scale) continue;
-            var fake = source ?? new Projectile { Team = team, OwnerId = owner, Damage = dmg, Vx = m.X - x, Kind = WeaponKind.Rocket };
+            var fake = source ?? new Projectile { Team = team, OwnerId = owner, Damage = dmg, Vx = m.X - x, Vy = (m.Y - 12f) - y, Kind = WeaponKind.Rocket };
             Hurt(m, fake, dmg * (1f - d / (radius + 20f)), knockout: false);
-            m.Vx += Math.Sign(m.X - x) * 160f;
-            m.Vy -= 80f;
+            if (Roams)
+            {
+                float ex = m.X - x;
+                float ey = (m.Y - 12f) - y;
+                float em = MathF.Sqrt(ex * ex + ey * ey);
+                if (em < 1f) em = 1f;
+                m.Vx += ex / em * 180f;
+                m.Vy += ey / em * 180f;
+            }
+            else
+            {
+                m.Vx += Math.Sign(m.X - x) * 160f;
+                m.Vy -= 80f;
+            }
         }
     }
 
@@ -809,7 +920,25 @@ public sealed class BattleWorld
 
         m.LastHitTeam = p.Team;
         m.LastHitId = p.OwnerId;
-        m.Vx += Math.Sign(p.Vx == 0 ? m.X - p.X : p.Vx) * 50f;
+        if (Roams)
+        {
+            float kx = p.Vx;
+            float ky = p.Vy;
+            float mag = MathF.Sqrt(kx * kx + ky * ky);
+            if (mag < 1f)
+            {
+                kx = m.X - p.X;
+                ky = (m.Y - 12f) - p.Y;
+                mag = MathF.Sqrt(kx * kx + ky * ky);
+            }
+            if (mag < 1f) mag = 1f;
+            m.Vx += kx / mag * 110f;
+            m.Vy += ky / mag * 110f;
+        }
+        else
+        {
+            m.Vx += Math.Sign(p.Vx == 0 ? m.X - p.X : p.Vx) * 50f;
+        }
 
         if (m.IconNpc)
         {
@@ -940,6 +1069,7 @@ public sealed class BattleWorld
             var r = Ragdolls[n];
             r.Age += dt;
             float s = r.Scale;
+            float gravity = Roams ? 0f : 1400f;
             for (int i = 0; i < 7; i++)
             {
                 float vx = (r.X[i] - r.Px[i]) * damp;
@@ -947,7 +1077,7 @@ public sealed class BattleWorld
                 r.Px[i] = r.X[i];
                 r.Py[i] = r.Y[i];
                 r.X[i] += vx;
-                r.Y[i] += vy + 1400f * dt * dt;
+                r.Y[i] += vy + gravity * dt * dt;
             }
             for (int k = 0; k < 4; k++)
             {
@@ -971,6 +1101,15 @@ public sealed class BattleWorld
             }
             for (int i = 0; i < 7; i++)
             {
+                if (Roams)
+                {
+                    if (r.X[i] < 2f) { r.X[i] = 2f; r.Px[i] = r.X[i]; }
+                    else if (r.X[i] > Width - 2f) { r.X[i] = Width - 2f; r.Px[i] = r.X[i]; }
+                    if (r.Y[i] < 2f) { r.Y[i] = 2f; r.Py[i] = r.Y[i]; }
+                    else if (r.Y[i] > Height - 2f) { r.Y[i] = Height - 2f; r.Py[i] = r.Y[i]; }
+                    continue;
+                }
+
                 if (TrySupport(r.X[i], r.Y[i], 4f, 20f, out float gy, out _) && r.Y[i] > gy)
                 {
                     r.Y[i] = gy;
@@ -984,6 +1123,12 @@ public sealed class BattleWorld
 
     void ApplyBody(Stickman m, float dt, bool moving)
     {
+        if (Roams)
+        {
+            ApplyRoamingBody(m, dt, moving);
+            return;
+        }
+
         if (m.X < -60f) { m.X = -60f; m.Facing = 1f; }
         if (m.X > Width + 60f) { m.X = Width + 60f; m.Facing = -1f; }
 
@@ -1028,6 +1173,57 @@ public sealed class BattleWorld
             m.Pose = StickPose.Stand;
     }
 
+    void ApplyRoamingBody(Stickman m, float dt, bool moving)
+    {
+        if (m.DownTimer > 0f)
+        {
+            m.Vx = 0f;
+            m.Vy = 0f;
+            m.Pose = StickPose.Down;
+            return;
+        }
+
+        m.X += m.Vx * dt;
+        m.Y += m.Vy * dt;
+
+        float marginX = 10f;
+        float top = 28f * Math.Max(0.8f, m.Scale);
+        float bottom = Height - 6f;
+        if (m.X < marginX)
+        {
+            m.X = marginX;
+            if (m.Vx < 0f) m.Vx = -m.Vx * 0.4f;
+            m.Facing = 1f;
+        }
+        else if (m.X > Width - marginX)
+        {
+            m.X = Width - marginX;
+            if (m.Vx > 0f) m.Vx = -m.Vx * 0.4f;
+            m.Facing = -1f;
+        }
+
+        if (m.Y < top)
+        {
+            m.Y = top;
+            if (m.Vy < 0f) m.Vy = -m.Vy * 0.4f;
+        }
+        else if (m.Y > bottom)
+        {
+            m.Y = bottom;
+            if (m.Vy > 0f) m.Vy = -m.Vy * 0.4f;
+        }
+
+        if (moving && m.Pose != StickPose.Down)
+            m.WalkPhase += dt * (10f + (Math.Abs(m.Vx) + Math.Abs(m.Vy)) * 0.04f);
+        else if (m.Pose != StickPose.Down)
+            m.WalkPhase += dt * 2f;
+
+        if (m.DuckTimer > 0f)
+            m.Pose = StickPose.Duck;
+        else
+            m.Pose = StickPose.Stand;
+    }
+
     void Separate(Stickman m, float dt)
     {
         for (int i = 0; i < Men.Count; i++)
@@ -1035,7 +1231,26 @@ public sealed class BattleWorld
             var o = Men[i];
             if (o == m || o.Dead) continue;
             float dx = m.X - o.X;
-            if (Math.Abs(dx) > 26f * m.Scale || Math.Abs(m.Y - o.Y) > 28f) continue;
+            float dy = m.Y - o.Y;
+            if (Roams)
+            {
+                float min = 30f * m.Scale;
+                float d2 = dx * dx + dy * dy;
+                if (d2 > min * min) continue;
+                if (d2 < 0.25f)
+                {
+                    dx = m.Id < o.Id ? -1f : 1f;
+                    dy = (m.Id & 1) == 0 ? 0.65f : -0.65f;
+                    d2 = dx * dx + dy * dy;
+                }
+                float d = MathF.Sqrt(d2);
+                float push = 80f * dt;
+                m.X += dx / d * push;
+                m.Y += dy / d * push;
+                continue;
+            }
+
+            if (Math.Abs(dx) > 26f * m.Scale || Math.Abs(dy) > 28f) continue;
             if (Math.Abs(dx) < 0.5f) dx = m.Id < o.Id ? -1f : 1f;
             m.X += Math.Sign(dx) * 70f * dt;
         }
@@ -1055,7 +1270,9 @@ public sealed class BattleWorld
         {
             if (o.Dead || o.Id == m.Id || o.IconNpc) continue;
             if (!IsFoe(m, o)) continue;
-            float d = Math.Abs(o.X - m.X) + Math.Abs(o.Y - m.Y) * 0.35f;
+            float d = Roams
+                ? Vec2.Dist(o.X, o.Y, m.X, m.Y)
+                : Math.Abs(o.X - m.X) + Math.Abs(o.Y - m.Y) * 0.35f;
             if (d < bestD)
             {
                 bestD = d;
@@ -1372,9 +1589,11 @@ public sealed class BattleWorld
         else if (roll == 1 && !Men.Any(m => m.Boss && !m.Dead))
         {
             int team = Rng.Next(2) == 0 ? Teams.Blue : Teams.Pink;
-            float ground = SpawnGroundY();
             float x = team == Teams.Blue ? -40f : Width + 40f;
-            var boss = MakeMan(team, x, ground, CrowdScale(Math.Clamp((int)Settings.Army, 2, 128)), boss: true);
+            float y = Roams
+                ? 48f + (float)Rng.NextDouble() * Math.Max(8f, Height - 96f)
+                : SpawnGroundY();
+            var boss = MakeMan(team, x, y, CrowdScale(Math.Clamp((int)Settings.Army, 2, 128)), boss: true);
             Men.Add(boss);
             Say("A big one showed up");
             Sounds.Add(SoundId.Stomp);
@@ -1540,7 +1759,10 @@ public sealed class BattleWorld
 
     void Plant(float hintX, float x, float y)
     {
-        if (!TrySupport(x, y, 20f, 100f, out float gy, out _))
+        float gy;
+        if (Roams)
+            gy = Math.Clamp(y, 8f, Math.Max(8f, Height - 4f));
+        else if (!TrySupport(x, y, 20f, 100f, out gy, out _))
             gy = SpawnGroundY();
         Damage.Heal(x, gy, 18f);
         AddStamp(StampKind.Sod, x, gy, 16f);

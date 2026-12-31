@@ -23,20 +23,32 @@ sealed class DesktopScene : IDisposable
     public static DesktopScene Build(Size destination)
     {
         var screen = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, Math.Max(640, destination.Width), Math.Max(480, destination.Height));
-        Bitmap? shot = null;
-        bool captured = false;
-        try
-        {
-            shot = new Bitmap(screen.Width, screen.Height, PixelFormat.Format32bppPArgb);
-            using var g = Graphics.FromImage(shot);
-            g.CopyFromScreen(screen.Location, Point.Empty, screen.Size, CopyPixelOperation.SourceCopy);
-            captured = true;
-        }
-        catch
+        // Caller must do this before showing a fullscreen saver window. A black form on top
+        // would be copied here and then rejected by the blank check below.
+        Bitmap? shot = TryCopyScreen(screen);
+        bool screenUsable = !IsUnusable(shot);
+        Bitmap? wallpaper = null;
+        bool wallpaperUsable = false;
+        if (!screenUsable)
         {
             shot?.Dispose();
             shot = null;
+            wallpaper = TryWallpaper(screen.Width, screen.Height);
+            wallpaperUsable = !IsUnusable(wallpaper);
+            if (!wallpaperUsable)
+            {
+                wallpaper?.Dispose();
+                wallpaper = null;
+            }
         }
+
+        Bitmap? shotSource = BackdropPolicy.Choose(screenUsable, wallpaperUsable) switch
+        {
+            BackdropPolicy.Source.Screen => shot,
+            BackdropPolicy.Source.Wallpaper => wallpaper,
+            _ => null
+        };
+        bool captured = shotSource != null;
 
         var platforms = new List<Platform>();
         var icons = new List<CoverIcon>();
@@ -48,9 +60,9 @@ sealed class DesktopScene : IDisposable
         using (var g = Graphics.FromImage(background))
         {
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-            if (shot != null)
+            if (shotSource != null)
             {
-                g.DrawImage(shot, 0, 0, background.Width, background.Height);
+                g.DrawImage(shotSource, 0, 0, background.Width, background.Height);
                 foreach (var p in platforms)
                 {
                     p.X *= sx;
@@ -66,6 +78,7 @@ sealed class DesktopScene : IDisposable
             }
         }
         shot?.Dispose();
+        wallpaper?.Dispose();
 
         if (platforms.Count == 0)
         {
@@ -108,6 +121,90 @@ sealed class DesktopScene : IDisposable
         Background.Dispose();
         BallImage.Dispose();
         foreach (var image in IconImages) image.Dispose();
+    }
+
+    static Bitmap? TryCopyScreen(Rectangle screen)
+    {
+        Bitmap? shot = null;
+        try
+        {
+            shot = new Bitmap(Math.Max(1, screen.Width), Math.Max(1, screen.Height), PixelFormat.Format32bppPArgb);
+            using var g = Graphics.FromImage(shot);
+            g.CopyFromScreen(screen.Location, Point.Empty, screen.Size, CopyPixelOperation.SourceCopy);
+            return shot;
+        }
+        catch
+        {
+            shot?.Dispose();
+            return null;
+        }
+    }
+
+    static Bitmap? TryWallpaper(int width, int height)
+    {
+        try
+        {
+            var path = WallpaperFile();
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            using var raw = new Bitmap(path);
+            var bmp = new Bitmap(Math.Max(1, width), Math.Max(1, height), PixelFormat.Format32bppPArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.DrawImage(raw, 0, 0, bmp.Width, bmp.Height);
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static string? WallpaperFile()
+    {
+        try
+        {
+            var buffer = new char[1024];
+            if (NativeMethods.SystemParametersInfo(NativeMethods.SpiGetDeskWallpaper, (uint)buffer.Length, buffer, 0))
+            {
+                var path = new string(buffer).TrimEnd('\0').Trim();
+                if (File.Exists(path)) return path;
+            }
+        }
+        catch
+        {
+            // Wallpaper lookup is optional. The gradient still fills the field.
+        }
+
+        var transcoded = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "Microsoft", "Windows", "Themes", "TranscodedWallpaper");
+        return File.Exists(transcoded) ? transcoded : null;
+    }
+
+    static bool IsUnusable(Bitmap? bmp)
+    {
+        if (bmp == null || bmp.Width < 1 || bmp.Height < 1) return true;
+        int stepX = Math.Max(1, bmp.Width / 48);
+        int stepY = Math.Max(1, bmp.Height / 48);
+        int cols = 0;
+        for (int x = 0; x < bmp.Width; x += stepX) cols++;
+        int rows = 0;
+        for (int y = 0; y < bmp.Height; y += stepY) rows++;
+        var packed = new byte[rows * cols * 4];
+        int i = 0;
+        for (int y = 0; y < bmp.Height; y += stepY)
+        {
+            for (int x = 0; x < bmp.Width; x += stepX)
+            {
+                var color = bmp.GetPixel(x, y);
+                packed[i++] = color.B;
+                packed[i++] = color.G;
+                packed[i++] = color.R;
+                packed[i++] = color.A;
+            }
+        }
+
+        return BackdropPolicy.IsUnusable(packed, cols, rows, cols * 4);
     }
 
     static void ProbeLayout(Rectangle screen, List<Platform> platforms, List<CoverIcon> icons)
@@ -268,8 +365,8 @@ sealed class DesktopScene : IDisposable
     {
         using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
             new Rectangle(0, 0, size.Width, size.Height),
-            Color.FromArgb(14, 58, 120),
-            Color.FromArgb(86, 168, 214),
+            Color.FromArgb(BackdropPolicy.GradientTopR, BackdropPolicy.GradientTopG, BackdropPolicy.GradientTopB),
+            Color.FromArgb(BackdropPolicy.GradientBottomR, BackdropPolicy.GradientBottomG, BackdropPolicy.GradientBottomB),
             90f);
         g.FillRectangle(brush, 0, 0, size.Width, size.Height);
         int bar = Math.Max(36, size.Height / 18);

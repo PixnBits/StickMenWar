@@ -2,7 +2,7 @@ namespace StickMenWar;
 
 sealed class ScreensaverForm : Form
 {
-    public ScreensaverForm(bool windowed)
+    public ScreensaverForm(bool windowed, DesktopScene? scene = null)
     {
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Color.Black;
@@ -13,6 +13,7 @@ sealed class ScreensaverForm : Form
             ExitOnInput = !windowed,
             WindowedTest = windowed
         };
+        if (scene != null) view.UseScene(scene);
         view.ExitRequested += (_, _) => Close();
 
         if (windowed)

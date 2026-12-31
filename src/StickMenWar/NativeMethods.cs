@@ -20,6 +20,7 @@ static class NativeMethods
     public const uint ProcessVmRead = 0x0010;
     public const uint ProcessVmWrite = 0x0020;
     public const uint ProcessQueryInformation = 0x0400;
+    public const uint SpiGetDeskWallpaper = 0x0073;
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
@@ -33,6 +34,9 @@ static class NativeMethods
         public readonly int Width => Right - Left;
         public readonly int Height => Bottom - Top;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, char[] pvParam, uint fWinIni);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindow(string? className, string? windowName);

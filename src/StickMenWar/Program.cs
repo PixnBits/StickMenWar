@@ -1,3 +1,5 @@
+using StickMenWar.Core;
+
 namespace StickMenWar;
 
 static class Program
@@ -17,12 +19,22 @@ static class Program
         var launch = LaunchRequest.Parse(args);
         Form form = launch.Kind switch
         {
-            LaunchKind.Run => new ScreensaverForm(windowed: false),
+            // Copy the desktop before the black fullscreen window exists.
+            LaunchKind.Run => ScreensaverStartup.Start(
+                captureDesktop: () => DesktopScene.Build(CaptureSize()),
+                showFullscreen: scene => new ScreensaverForm(windowed: false, scene)),
             LaunchKind.Test => new ScreensaverForm(windowed: true),
             LaunchKind.Preview => new PreviewForm(launch.Parent),
             _ => new SettingsForm()
         };
         Application.Run(form);
+    }
+
+    static Size CaptureSize()
+    {
+        var bounds = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+        if (bounds.Width < 1 || bounds.Height < 1) return new Size(1280, 720);
+        return bounds.Size;
     }
 
     static void LogAndExit(Exception ex)

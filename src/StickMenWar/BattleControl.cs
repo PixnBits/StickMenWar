@@ -34,6 +34,13 @@ sealed class BattleControl : Control
 
     public void TogglePause() => _paused = !_paused;
 
+    public void UseScene(DesktopScene scene)
+    {
+        if (ReferenceEquals(_scene, scene)) return;
+        _scene?.Dispose();
+        _scene = scene;
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -111,7 +118,7 @@ sealed class BattleControl : Control
     {
         var settings = SettingsStore.Load();
         SoftAudio.Enabled = settings.Sound && !Preview;
-        _scene = DesktopScene.Build(ClientSize);
+        _scene ??= DesktopScene.Build(ClientSize);
         _terrain = new Bitmap(_scene.Background);
         _world = new BattleWorld(settings) { SmallPreview = Preview };
         _world.Configure(_scene.Background.Width, _scene.Background.Height);

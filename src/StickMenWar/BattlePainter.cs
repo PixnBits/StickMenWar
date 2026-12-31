@@ -1,9 +1,10 @@
+using System.Drawing;
 using System.Drawing.Drawing2D;
 using StickMenWar.Core;
 
 namespace StickMenWar;
 
-static class BattlePainter
+public static class BattlePainter
 {
     public static void Draw(Graphics g, BattleWorld world, Bitmap terrain, IReadOnlyList<Bitmap> icons, Bitmap? ballImage)
     {
@@ -90,7 +91,8 @@ static class BattlePainter
         float headY = shoulderY - headR - 1.2f * s;
         float width = Math.Max(1.6f, 2.15f * s * (m.Boss ? 1.35f : 1f));
 
-        using var limb = new Pen(Color.Black, width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var limb = InkPen(width);
+        using var halo = HaloPen(width);
         using var head = new SolidBrush(Color.FromArgb(Teams.HeadColor(m.Team)));
         using var outline = new Pen(Color.Black, Math.Max(1f, 1.25f * s));
 
@@ -98,24 +100,24 @@ static class BattlePainter
         float swing = MathF.Sin(m.WalkPhase);
         if (down)
         {
-            g.DrawLine(limb, x, hipY, x - stride * 1.6f, hipY + 2f * s);
-            g.DrawLine(limb, x, hipY, x + stride * 0.4f, foot);
+            Limb(g, halo, limb, x, hipY, x - stride * 1.6f, hipY + 2f * s);
+            Limb(g, halo, limb, x, hipY, x + stride * 0.4f, foot);
         }
         else
         {
-            g.DrawLine(limb, x, hipY, x - stride * 0.25f + swing * stride, foot);
-            g.DrawLine(limb, x, hipY, x + stride * 0.25f + MathF.Sin(m.WalkPhase + MathF.PI) * stride, foot);
+            Limb(g, halo, limb, x, hipY, x - stride * 0.25f + swing * stride, foot);
+            Limb(g, halo, limb, x, hipY, x + stride * 0.25f + MathF.Sin(m.WalkPhase + MathF.PI) * stride, foot);
         }
 
-        g.DrawLine(limb, x, hipY, x, shoulderY);
+        Limb(g, halo, limb, x, hipY, x, shoulderY);
         float arm = 8f * s;
-        g.DrawLine(limb, x, shoulderY, x - m.Facing * arm * 0.15f, shoulderY + arm * 0.9f);
+        Limb(g, halo, limb, x, shoulderY, x - m.Facing * arm * 0.15f, shoulderY + arm * 0.9f);
         float hx = x + MathF.Cos(m.Aim) * arm;
         float hy = shoulderY + MathF.Sin(m.Aim) * arm * (duck ? 0.65f : 1f);
-        g.DrawLine(limb, x, shoulderY, hx, hy);
+        Limb(g, halo, limb, x, shoulderY, hx, hy);
         DrawWeapon(g, m, hx, hy, s);
 
-        g.FillEllipse(head, x - headR, headY - headR, headR * 2f, headR * 2f);
+        FillHaloEllipse(g, head, x - headR, headY - headR, headR * 2f, headR * 2f);
         g.DrawEllipse(outline, x - headR, headY - headR, headR * 2f, headR * 2f);
         DrawHat(g, m, x, headY, headR);
 
@@ -128,7 +130,9 @@ static class BattlePainter
 
     static void DrawWeapon(Graphics g, Stickman m, float hx, float hy, float s)
     {
-        using var ink = new Pen(Color.Black, Math.Max(1.4f, 1.8f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        float inkWidth = Math.Max(1.4f, 1.8f * s);
+        using var ink = InkPen(inkWidth);
+        using var halo = HaloPen(inkWidth);
         using var fill = new SolidBrush(Color.Black);
         switch (m.Weapon)
         {
@@ -136,43 +140,44 @@ static class BattlePainter
             case WeaponKind.TommyGun:
             case WeaponKind.MachineGun:
             case WeaponKind.WaterGun:
-                g.DrawLine(ink, hx, hy, hx + m.Facing * 11f * s, hy);
-                g.FillRectangle(fill, hx + m.Facing * 4f * s, hy - 2f * s, 7f * s, 3.5f * s);
+                Limb(g, halo, ink, hx, hy, hx + m.Facing * 11f * s, hy);
+                FillHaloRect(g, fill, hx + m.Facing * 4f * s, hy - 2f * s, 7f * s, 3.5f * s);
                 break;
             case WeaponKind.Rocket:
             case WeaponKind.Firework:
-                g.DrawLine(ink, hx, hy, hx + m.Facing * 12f * s, hy - 2f * s);
+                Limb(g, halo, ink, hx, hy, hx + m.Facing * 12f * s, hy - 2f * s);
                 break;
             case WeaponKind.Bomb:
             case WeaponKind.Pumpkin:
                 using (var bomb = new SolidBrush(m.Weapon == WeaponKind.Pumpkin ? Color.Orange : Color.Black))
-                    g.FillEllipse(bomb, hx - 4f * s, hy - 4f * s, 8f * s, 8f * s);
+                    FillHaloEllipse(g, bomb, hx - 4f * s, hy - 4f * s, 8f * s, 8f * s);
                 break;
             case WeaponKind.Flamethrower:
-                g.DrawLine(ink, hx, hy, hx + m.Facing * 12f * s, hy + 1f * s);
+                Limb(g, halo, ink, hx, hy, hx + m.Facing * 12f * s, hy + 1f * s);
                 break;
             case WeaponKind.WaterBalloon:
                 using (var water = new SolidBrush(Color.FromArgb(70, 160, 255)))
-                    g.FillEllipse(water, hx - 5f * s, hy - 5f * s, 10f * s, 10f * s);
+                    FillHaloEllipse(g, water, hx - 5f * s, hy - 5f * s, 10f * s, 10f * s);
                 break;
             case WeaponKind.Frisbee:
+                g.DrawEllipse(halo, hx - 7.2f * s, hy - 3.2f * s, 14.4f * s, 6.4f * s);
                 g.DrawEllipse(ink, hx - 6f * s, hy - 2f * s, 12f * s, 4f * s);
                 break;
             case WeaponKind.Pie:
                 using (var pie = new SolidBrush(Color.FromArgb(242, 210, 162)))
-                    g.FillEllipse(pie, hx - 5f * s, hy - 3f * s, 10f * s, 6f * s);
+                    FillHaloEllipse(g, pie, hx - 5f * s, hy - 3f * s, 10f * s, 6f * s);
                 break;
             case WeaponKind.Snowball:
                 using (var snow = new SolidBrush(Color.White))
-                    g.FillEllipse(snow, hx - 4f * s, hy - 4f * s, 8f * s, 8f * s);
+                    FillHaloEllipse(g, snow, hx - 4f * s, hy - 4f * s, 8f * s, 8f * s);
                 break;
             case WeaponKind.Brick:
                 using (var brick = new SolidBrush(Color.FromArgb(196, 122, 74)))
-                    g.FillRectangle(brick, hx - 5f * s, hy - 3f * s, 10f * s, 6f * s);
+                    FillHaloRect(g, brick, hx - 5f * s, hy - 3f * s, 10f * s, 6f * s);
                 break;
             case WeaponKind.Seed:
                 using (var seed = new SolidBrush(Color.FromArgb(80, 160, 60)))
-                    g.FillEllipse(seed, hx - 3f * s, hy - 3f * s, 6f * s, 6f * s);
+                    FillHaloEllipse(g, seed, hx - 3f * s, hy - 3f * s, 6f * s, 6f * s);
                 break;
         }
     }
@@ -216,12 +221,41 @@ static class BattlePainter
     static void DrawRagdoll(Graphics g, Ragdoll r)
     {
         float width = Math.Max(1.5f, 2f * r.Scale);
-        using var limb = new Pen(Color.Black, width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        void Line(int a, int b) => g.DrawLine(limb, r.X[a], r.Y[a], r.X[b], r.Y[b]);
+        using var limb = InkPen(width);
+        using var halo = HaloPen(width);
+        void Line(int a, int b) => Limb(g, halo, limb, r.X[a], r.Y[a], r.X[b], r.Y[b]);
         Line(0, 1); Line(1, 2); Line(1, 3); Line(1, 4); Line(2, 5); Line(2, 6);
         float rad = 5f * r.Scale;
         using var head = new SolidBrush(Color.FromArgb(Teams.HeadColor(r.Team)));
-        g.FillEllipse(head, r.X[0] - rad, r.Y[0] - rad, rad * 2f, rad * 2f);
+        FillHaloEllipse(g, head, r.X[0] - rad, r.Y[0] - rad, rad * 2f, rad * 2f);
+    }
+
+    static Color HaloColor => Color.FromArgb(StickOutline.Alpha, StickOutline.R, StickOutline.G, StickOutline.B);
+
+    static Pen InkPen(float width) => new(Color.Black, width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+
+    static Pen HaloPen(float width) => new(HaloColor, StickOutline.Width(width)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+
+    static void Limb(Graphics g, Pen halo, Pen ink, float x1, float y1, float x2, float y2)
+    {
+        g.DrawLine(halo, x1, y1, x2, y2);
+        g.DrawLine(ink, x1, y1, x2, y2);
+    }
+
+    static void FillHaloEllipse(Graphics g, Brush fill, float x, float y, float w, float h)
+    {
+        using var halo = new SolidBrush(HaloColor);
+        const float pad = 1.8f;
+        g.FillEllipse(halo, x - pad, y - pad, w + pad * 2f, h + pad * 2f);
+        g.FillEllipse(fill, x, y, w, h);
+    }
+
+    static void FillHaloRect(Graphics g, Brush fill, float x, float y, float w, float h)
+    {
+        using var halo = new SolidBrush(HaloColor);
+        const float pad = 1.6f;
+        g.FillRectangle(halo, x - pad, y - pad, w + pad * 2f, h + pad * 2f);
+        g.FillRectangle(fill, x, y, w, h);
     }
 
     static void DrawProjectile(Graphics g, Projectile p)
