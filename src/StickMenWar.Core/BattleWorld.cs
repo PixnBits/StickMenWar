@@ -217,11 +217,16 @@ public sealed class BattleWorld
         float span = bottom - top;
         for (int i = 0; i < perSide; i++)
         {
-            float t = perSide == 1 ? 0.5f : i / (float)(perSide - 1);
-            float yBlue = top + span * t;
-            float yPink = top + span * (1f - t);
-            Men.Add(MakeMan(Teams.Blue, -28f - (i % 3) * 16f, yBlue, scale, false));
-            Men.Add(MakeMan(Teams.Pink, Width + 28f + (i % 3) * 16f, yPink, scale, false));
+            float along = perSide == 1 ? 0.5f : i / (float)(perSide - 1);
+            // Stagger back from the edge. A single shared X becomes a column the
+            // moment everyone steers at the opposite side.
+            float depth = (i % 5) / 4f;
+            float yNudge = ((i * 2) % 5) / 4f;
+            float y = top + span * (0.82f * along + 0.18f * yNudge);
+            float xBlue = -36f - (i % 3) * 14f + depth * Width * 0.36f;
+            float xPink = Width + 36f + (i % 3) * 14f - depth * Width * 0.36f;
+            Men.Add(MakeMan(Teams.Blue, xBlue, y, scale, false));
+            Men.Add(MakeMan(Teams.Pink, xPink, y, scale, false));
         }
     }
 
@@ -451,27 +456,53 @@ public sealed class BattleWorld
 
     void SteerRoaming(Stickman m, Stickman foe, float speed)
     {
-        float dx = foe.X - m.X;
-        float dy = (foe.Y - 14f * foe.Scale) - (m.Y - 16f * m.Scale);
+        float aimX = foe.X;
+        float aimY = foe.Y - 14f * foe.Scale;
+        float dx = aimX - m.X;
+        float dy = aimY - (m.Y - 16f * m.Scale);
         m.Facing = dx >= 0f ? 1f : -1f;
         float dist = MathF.Sqrt(dx * dx + dy * dy);
-        float preferred = PreferredRange(m.Weapon) * m.RangeBias;
-        float nx = dist > 0.001f ? dx / dist : m.Facing;
-        float ny = dist > 0.001f ? dy / dist : 0f;
-        if (dist > preferred + 36f)
+        if (dist < 0.001f) dist = 0.001f;
+
+        // A straight chase from the side edges gives a whole team the same X, and
+        // strafing perpendicular to that line only slides them up and down the column.
+        // Each fighter keeps a personal point spread across the field. The foe only
+        // bends that point once they are close enough to shoot, so the far target
+        // cannot pull the whole side back onto one line.
+        float phase = _fightTime * 0.11f + m.Id * 0.618034f;
+        float u = phase - MathF.Floor(phase);
+        float vPhase = m.Id * 0.7548777f + 0.2f;
+        float v = vPhase - MathF.Floor(vPhase);
+        float tx = Width * (0.10f + 0.80f * u);
+        float ty = Height * (0.12f + 0.76f * v);
+        tx += MathF.Sin(_fightTime * 0.65f + m.Id) * Width * 0.045f;
+        ty += MathF.Cos(_fightTime * 0.5f + m.Id * 1.3f) * Height * 0.045f;
+
+        bool melee = m.Weapon is WeaponKind.Bite or WeaponKind.Flamethrower;
+        float preferred = Math.Max(22f, PreferredRange(m.Weapon) * m.RangeBias);
+        float pull = 0f;
+        if (melee || dist < WeaponRange(m.Weapon) * 1.05f)
+            pull = melee ? 0.8f : 0.48f;
+        if (!melee && dist < preferred * 0.5f)
+            pull = 0.12f;
+        tx = tx * (1f - pull) + aimX * pull;
+        ty = ty * (1f - pull) + aimY * pull;
+        tx = Math.Clamp(tx, 28f, Width - 28f);
+        ty = Math.Clamp(ty, 36f, Height - 16f);
+
+        float sx = tx - m.X;
+        float sy = ty - (m.Y - 16f * m.Scale);
+        float sd = MathF.Sqrt(sx * sx + sy * sy);
+        if (sd > 16f)
         {
-            m.Vx = nx * speed;
-            m.Vy = ny * speed;
-        }
-        else if (dist < preferred - 50f && preferred > 40f)
-        {
-            m.Vx = -nx * speed * 0.65f;
-            m.Vy = -ny * speed * 0.65f;
+            m.Vx = sx / sd * speed;
+            m.Vy = sy / sd * speed;
         }
         else
         {
-            m.Vx = -ny * speed * 0.45f;
-            m.Vy = nx * speed * 0.45f;
+            float spin = phase * MathF.PI * 2f;
+            m.Vx = MathF.Cos(spin) * speed * 0.45f;
+            m.Vy = MathF.Sin(spin) * speed * 0.45f;
         }
 
         AimAt(m, foe);
@@ -1236,17 +1267,25 @@ public sealed class BattleWorld
             {
                 float min = 30f * m.Scale;
                 float d2 = dx * dx + dy * dy;
-                if (d2 > min * min) continue;
-                if (d2 < 0.25f)
+                if (d2 <= min * min)
                 {
-                    dx = m.Id < o.Id ? -1f : 1f;
-                    dy = (m.Id & 1) == 0 ? 0.65f : -0.65f;
-                    d2 = dx * dx + dy * dy;
+                    if (d2 < 0.25f)
+                    {
+                        dx = m.Id < o.Id ? -1f : 1f;
+                        dy = (m.Id & 1) == 0 ? 0.65f : -0.65f;
+                        d2 = dx * dx + dy * dy;
+                    }
+                    float d = MathF.Sqrt(d2);
+                    float push = 80f * dt;
+                    m.X += dx / d * push;
+                    m.Y += dy / d * push;
                 }
-                float d = MathF.Sqrt(d2);
-                float push = 80f * dt;
-                m.X += dx / d * push;
-                m.Y += dy / d * push;
+                else if (o.Team == m.Team && Math.Abs(dx) < 42f * m.Scale && Math.Abs(dy) < 150f)
+                {
+                    // Teammates stacked on one vertical lane slide sideways.
+                    float side = Math.Abs(dx) > 1f ? Math.Sign(dx) : (m.Id < o.Id ? -1f : 1f);
+                    m.X += side * 42f * dt;
+                }
                 continue;
             }
 

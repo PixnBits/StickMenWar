@@ -36,8 +36,13 @@ public class RoamingMovementTests
         var world = NewWorld(mode);
         var ys = world.Men.Select(m => m.Y).ToList();
         Assert.True(ys.Max() - ys.Min() > world.Height * 0.5f, $"y spread {ys.Max() - ys.Min()}");
-        Assert.Contains(world.Men, m => m.Team == Teams.Blue && m.X < 0f);
-        Assert.Contains(world.Men, m => m.Team == Teams.Pink && m.X > world.Width);
+        Assert.Contains(world.Men, m => m.X < 0f);
+        Assert.Contains(world.Men, m => m.X > world.Width);
+        if (mode != BattleMode.Zombie)
+        {
+            Assert.Contains(world.Men, m => m.Team == Teams.Blue && m.X < 0f);
+            Assert.Contains(world.Men, m => m.Team == Teams.Pink && m.X > world.Width);
+        }
         Assert.Contains(world.Men, m => m.Y < world.Height * 0.35f);
         Assert.Contains(world.Men, m => m.Y > world.Height * 0.65f);
     }
@@ -76,6 +81,43 @@ public class RoamingMovementTests
         Assert.InRange(blue.Y, 12f, world.Height - 4f);
         Assert.InRange(pink.Y, 12f, world.Height - 4f);
         Assert.True(Math.Abs(blue.Y - Ground) > 80f);
+    }
+
+    [Theory]
+    [InlineData(BattleMode.ClassicR)]
+    [InlineData(BattleMode.ClassicG)]
+    [InlineData(BattleMode.Pie)]
+    [InlineData(BattleMode.Zombie)]
+    [InlineData(BattleMode.Garden)]
+    public void Roaming_fighters_spread_in_x_past_a_single_column(BattleMode mode)
+    {
+        var world = NewWorld(mode, seed: 5);
+        foreach (var man in world.Men)
+        {
+            man.Hp = 80f;
+            man.MaxHp = 80f;
+            man.Cooldown = 8f;
+        }
+
+        Step(world, 4f);
+        var living = world.Men.Where(m => !m.Dead && !m.IconNpc).ToList();
+        Assert.True(living.Count >= 4, $"{mode} living {living.Count}");
+
+        int judged = 0;
+        foreach (var team in living.Select(m => m.Team).Distinct())
+        {
+            var side = living.Where(m => m.Team == team).ToList();
+            if (side.Count < 3) continue;
+            float span = side.Max(m => m.X) - side.Min(m => m.X);
+            Assert.True(span > 200f, $"{mode} team {team} still in a column, x span {span:0}");
+            var ordered = side.Select(m => m.X).OrderBy(x => x).ToList();
+            float median = ordered[ordered.Count / 2];
+            int onLine = side.Count(m => Math.Abs(m.X - median) < 36f);
+            Assert.True(onLine < side.Count, $"{mode} team {team} still shares one x lane");
+            judged++;
+        }
+
+        Assert.True(judged >= 1, $"{mode} had no team large enough to judge");
     }
 
     [Fact]
